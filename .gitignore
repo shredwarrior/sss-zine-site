@@ -1,3 +1,6 @@
 dist/
 __pycache__/
 *.pyc
+index.html.bak
+_proofing_en.txt
+_corrections_manifest.txt

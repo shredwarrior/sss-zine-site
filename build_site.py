@@ -53,11 +53,18 @@ PATH_SHIM = (
 # hash routes and re-renders them on navigation. This keeps them pointing at the
 # real standalone pages (/t/{id}/) both at first paint and after each re-render,
 # so the site behaves as a connected multi-page site.
+# Every in-page SPA route link (#/…) is rewritten to a root-absolute target so
+# navigation works from inside a /t/{id}/ subdirectory instead of appending to
+# it: pieces -> /t/{id}/, home (#/) -> /, anything else (e.g. #/about) -> /#/…
+# so it loads the root SPA at that route. Footnote/jump anchors use #id (no
+# slash) and JS handlers, so a[href^="#/"] never touches them.
 LINK_FIX = (
     "<script>(function(){var t;"
-    "function fix(){document.querySelectorAll('a[href^=\"#/t/\"]').forEach(function(a){"
-    "var m=a.getAttribute('href').match(/^#\\/t\\/([\\w-]+)/);"
-    "if(m)a.setAttribute('href','/t/'+m[1]+'/');});}"
+    "function fix(){document.querySelectorAll('a[href^=\"#/\"]').forEach(function(a){"
+    "var h=a.getAttribute('href');var m=h.match(/^#\\/t\\/([\\w-]+)/);"
+    "if(m){a.setAttribute('href','/t/'+m[1]+'/');}"
+    "else if(h==='#/'){a.setAttribute('href','/');}"
+    "else{a.setAttribute('href','/'+h);}});}"
     "function sched(){clearTimeout(t);t=setTimeout(fix,0);}"
     "document.addEventListener('DOMContentLoaded',fix);"
     "new MutationObserver(sched).observe(document.documentElement,{childList:true,subtree:true});"
@@ -73,9 +80,12 @@ GA_SNIPPET = (
 ) % (GA_ID, GA_ID)
 
 REWRITE_LINKS_JS = """() => {
-    document.querySelectorAll('a[href^="#/t/"]').forEach(a => {
-        const m = a.getAttribute('href').match(/^#\\/t\\/([\\w-]+)/);
+    document.querySelectorAll('a[href^="#/"]').forEach(a => {
+        const h = a.getAttribute('href');
+        const m = h.match(/^#\\/t\\/([\\w-]+)/);
         if (m) a.setAttribute('href', '/t/' + m[1] + '/');
+        else if (h === '#/') a.setAttribute('href', '/');
+        else a.setAttribute('href', '/' + h);
     });
 }"""
 
