@@ -64,6 +64,14 @@ LINK_FIX = (
     "sched();})();</script>"
 )
 
+GA_ID = "G-LGKZNY58BL"
+GA_SNIPPET = (
+    '<script async src="https://www.googletagmanager.com/gtag/js?id=%s"></script>'
+    "<script>window.dataLayer=window.dataLayer||[];"
+    "function gtag(){dataLayer.push(arguments);}"
+    "gtag('js',new Date());gtag('config','%s');</script>"
+) % (GA_ID, GA_ID)
+
 REWRITE_LINKS_JS = """() => {
     document.querySelectorAll('a[href^="#/t/"]').forEach(a => {
         const m = a.getAttribute('href').match(/^#\\/t\\/([\\w-]+)/);
@@ -95,6 +103,16 @@ def absolutize_assets(doc):
     for d in FIG_DIRS:
         doc = re.sub(r'(["\'(])' + re.escape(d) + r'/', r"\g<1>/" + d + "/", doc)
     return doc
+
+
+def inject_ga(doc):
+    """Insert the GA4 tag as inert text after the first <head>, so it is never
+    executed during the build (which would bake in GA's own injected tags)."""
+    m = re.search(r"<head[^>]*>", doc, re.I)
+    if not m:
+        return doc
+    i = m.end()
+    return doc[:i] + GA_SNIPPET + doc[i:]
 
 
 ASSET_THRESHOLD = 2000  # bytes; smaller inline blocks (e.g. the path shim) stay inline
@@ -201,6 +219,7 @@ def build_page(page, aid):
 
     doc = absolutize_assets(page.content())
     doc, assets = externalize(doc)
+    doc = inject_ga(doc)
     out = DIST / "t" / aid / "index.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(doc, encoding="utf-8")
@@ -247,6 +266,7 @@ def build_home(page):
     page.evaluate(REWRITE_LINKS_JS)
     doc = absolutize_assets(page.content())
     doc, assets = externalize(doc)
+    doc = inject_ga(doc)
     (DIST / "index.html").write_text(doc, encoding="utf-8")
     return len(doc.encode("utf-8")), assets
 
@@ -271,6 +291,8 @@ def write_readme(ids):
         "",
         "Articles in this build: " + ", ".join(ids),
         "(agnes is intentionally omitted: it is unlisted in the source data.)",
+        "",
+        "Google Analytics (GA4 %s) is already embedded in every page." % GA_ID,
         "",
         "After uploading",
         "---------------",
