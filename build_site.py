@@ -43,8 +43,33 @@ FIG_DIRS = ["anikin_fig_eng", "hangsi_fig", "rohit_fig"]
 # so the page renders its own article on load.
 PATH_SHIM = (
     "<script>(function(){var m=location.pathname.match(/\\/t\\/([\\w-]+)\\/?/);"
-    "if(m&&!location.hash){location.hash='#/t/'+m[1];}})();</script>"
+    "if(m){if(!location.hash){location.hash='#/t/'+m[1];}"
+    "addEventListener('load',function(){if(location.hash==='#/t/'+m[1]){"
+    "history.replaceState(history.state,'',location.pathname+location.search);}});}"
+    "})();</script>"
 )
+
+# Injected on every page: the SPA renders table-of-contents links as #/t/{id}
+# hash routes and re-renders them on navigation. This keeps them pointing at the
+# real standalone pages (/t/{id}/) both at first paint and after each re-render,
+# so the site behaves as a connected multi-page site.
+LINK_FIX = (
+    "<script>(function(){var t;"
+    "function fix(){document.querySelectorAll('a[href^=\"#/t/\"]').forEach(function(a){"
+    "var m=a.getAttribute('href').match(/^#\\/t\\/([\\w-]+)/);"
+    "if(m)a.setAttribute('href','/t/'+m[1]+'/');});}"
+    "function sched(){clearTimeout(t);t=setTimeout(fix,0);}"
+    "document.addEventListener('DOMContentLoaded',fix);"
+    "new MutationObserver(sched).observe(document.documentElement,{childList:true,subtree:true});"
+    "sched();})();</script>"
+)
+
+REWRITE_LINKS_JS = """() => {
+    document.querySelectorAll('a[href^="#/t/"]').forEach(a => {
+        const m = a.getAttribute('href').match(/^#\\/t\\/([\\w-]+)/);
+        if (m) a.setAttribute('href', '/t/' + m[1] + '/');
+    });
+}"""
 
 
 def strip_tags(s):
@@ -166,12 +191,13 @@ def build_page(page, aid):
 
     page.evaluate(
         """args => {
-            const [shim, metaHtml] = args;
+            const [shim, linkfix, metaHtml] = args;
             const head = document.head || document.documentElement;
-            head.insertAdjacentHTML('afterbegin', shim + metaHtml);
+            head.insertAdjacentHTML('afterbegin', shim + linkfix + metaHtml);
         }""",
-        [PATH_SHIM, meta_head(title, desc, canonical)],
+        [PATH_SHIM, LINK_FIX, meta_head(title, desc, canonical)],
     )
+    page.evaluate(REWRITE_LINKS_JS)
 
     doc = absolutize_assets(page.content())
     doc, assets = externalize(doc)
@@ -208,14 +234,17 @@ def build_home(page):
     desc = ("System for Subsonic Skills (SSS) — a bilingual zine on voice, "
             "sound, and listening.")
     page.evaluate(
-        """metaHtml => {
+        """args => {
+            const [head_html, metaHtml] = args;
             const head = document.head || document.documentElement;
-            head.insertAdjacentHTML('afterbegin', metaHtml);
+            head.insertAdjacentHTML('afterbegin', head_html + metaHtml);
         }""",
-        meta_head(title, desc, SITE + "/").replace(
-            '<meta property="og:type" content="article">',
-            '<meta property="og:type" content="website">'),
+        [LINK_FIX,
+         meta_head(title, desc, SITE + "/").replace(
+             '<meta property="og:type" content="article">',
+             '<meta property="og:type" content="website">')],
     )
+    page.evaluate(REWRITE_LINKS_JS)
     doc = absolutize_assets(page.content())
     doc, assets = externalize(doc)
     (DIST / "index.html").write_text(doc, encoding="utf-8")
